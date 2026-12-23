@@ -1,0 +1,10 @@
+{
+	"luci-tempstatus": {
+		"description": "Grant access to temperature status",
+		"read": {
+			"ubus": {
+				"luci.tempstatus": [ "getTempInfo" ]
+			}
+		}
+	}
+}

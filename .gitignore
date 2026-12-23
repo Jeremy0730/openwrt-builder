@@ -1,0 +1,18 @@
+# OpenWrt ImageBuilder downloads and extracted trees
+openwrt-imagebuilder-*/
+*.tar.zst
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+
+# Build outputs
+*.bin
+*.img
+*.itb
+out/
+**/bin/targets/
+
+# Local scratch
+*.log
+*.tmp
+.DS_Store
