@@ -1,5 +1,6 @@
 #!/bin/sh
-# Ensure custom files survive future sysupgrades.
+# Ensure present custom files survive future sysupgrades.
+# Only paths that exist on this device are added (idempotent).
 CONF=/etc/sysupgrade.conf
 PATHS="
 /usr/share/rpcd/ucode/luci.tempstatus
@@ -10,6 +11,7 @@ PATHS="
 
 touch "$CONF"
 for p in $PATHS; do
+	[ -e "$p" ] || continue
 	grep -qxF "$p" "$CONF" 2>/dev/null || echo "$p" >> "$CONF"
 done
 
