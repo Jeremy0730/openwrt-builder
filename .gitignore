@@ -8,9 +8,14 @@ openwrt-imagebuilder-*/
 # Build outputs
 *.bin
 *.img
+*.img.gz
 *.itb
 out/
+out-*/
 **/bin/targets/
+
+# Cloned custom package repos / local cache
+.cache/
 
 # Local scratch
 *.log
