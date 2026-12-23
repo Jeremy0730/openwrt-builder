@@ -8,12 +8,13 @@
 
 | 功能 | 说明 |
 |------|------|
-| Tailscale | `tailscale` + `luci-app-tailscale-community`（含中文），附带 WAN 口 GRO 热插拔脚本 |
-| Wake on LAN | `luci-app-wol` + `etherwake`（含中文） |
-| Domain Rate Limit | 本地打包的 `luci-app-domain-limit` 2.3.1-r1 及中文语言包 |
-| LuCI 首页温度 | 自定义 rpcd / LuCI 页面，在状态页显示 CPU / WiFi 温度 |
-| 中文 LuCI | `luci-i18n-base-zh-cn` 等 |
-| 其他 | `dnsmasq-full`、`wpad-openssl`、`ethtool`、`luci-app-attendedsysupgrade` |
+| Tailscale | `tailscale` + `luci-app-tailscale-community`，附带 WAN 口 GRO 热插拔脚本 |
+| Wake on LAN | `luci-app-wol` + `etherwake` |
+| Domain Rate Limit | 本地打包的 `luci-app-domain-limit` 2.3.1-r1 |
+| LuCI homepage temperature | Custom rpcd / LuCI page; status shows CPU / WiFi temperature (`Temperature`) |
+| Other | `dnsmasq-full`, `wpad-openssl`, `ethtool`, `luci-app-attendedsysupgrade` |
+
+固件为 **英文 LuCI**（不包含 `luci-i18n-*-zh-cn` 语言包）。
 
 自定义文件位于 `files/`，本地 apk 位于 `packages/`。首次开机时 `files/etc/uci-defaults/99-keep-tempstatus` 会把温度显示与相关脚本路径写入 `/etc/sysupgrade.conf`，便于后续升级保留。
 
