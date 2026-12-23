@@ -14,7 +14,7 @@ out/
 out-*/
 **/bin/targets/
 
-# Cloned custom package repos / local cache
+# Local cache / scratch dirs
 .cache/
 
 # Local scratch
