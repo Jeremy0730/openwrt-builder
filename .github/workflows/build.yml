@@ -8,6 +8,31 @@ on:
         required: true
         type: string
         default: "25.12.7"
+      include_tailscale:
+        description: Include Tailscale + LuCI app & GRO optimization
+        required: true
+        type: boolean
+        default: true
+      include_wol:
+        description: Include Wake on LAN (luci-app-wol + etherwake + ethtool)
+        required: true
+        type: boolean
+        default: true
+      include_domain_limit:
+        description: Include Domain Rate Limit (luci-app-domain-limit + dnsmasq-full)
+        required: true
+        type: boolean
+        default: true
+      include_temp_status:
+        description: Include LuCI homepage temperature display
+        required: true
+        type: boolean
+        default: true
+      extra_packages:
+        description: Extra packages to install/remove (space-separated, e.g. "htop curl -ppp")
+        required: false
+        type: string
+        default: ""
       publish_release:
         description: Publish firmware to GitHub Releases
         required: true
@@ -36,7 +61,7 @@ jobs:
             libncurses-dev \
             libssl-dev \
             python3 \
-            python3-distutils \
+            python3-setuptools \
             rsync \
             unzip \
             wget \
@@ -48,6 +73,11 @@ jobs:
         env:
           OPENWRT_VERSION: ${{ inputs.openwrt_version }}
           EXTRA_IMAGE_NAME: custom
+          INCLUDE_TAILSCALE: ${{ inputs.include_tailscale }}
+          INCLUDE_WOL: ${{ inputs.include_wol }}
+          INCLUDE_DOMAIN_LIMIT: ${{ inputs.include_domain_limit }}
+          INCLUDE_TEMP_STATUS: ${{ inputs.include_temp_status }}
+          EXTRA_PACKAGES: ${{ inputs.extra_packages }}
         run: |
           chmod +x ./build.sh
           ./build.sh
@@ -59,6 +89,7 @@ jobs:
           path: |
             out/*stock-squashfs-sysupgrade.bin
             out/sha256sums.txt
+            out/build-info.txt
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -70,11 +101,11 @@ jobs:
           TAG="v${{ inputs.openwrt_version }}-r${{ github.run_number }}"
           BIN="$(ls -1 out/*stock-squashfs-sysupgrade.bin | head -n 1)"
           SUMS="out/sha256sums.txt"
-          NOTES="$(printf 'OpenWrt %s firmware for Xiaomi Redmi Router AX6000 (stock layout).\n\nSHA256:\n```\n%s\n```\n' \
-            "${{ inputs.openwrt_version }}" \
-            "$(cat "$SUMS")")"
+          INFO="out/build-info.txt"
+          NOTES="$(cat "$INFO")"
           gh release create "$TAG" \
             --title "OpenWrt ${{ inputs.openwrt_version }} AX6000 stock (#${{ github.run_number }})" \
             --notes "$NOTES" \
             "$BIN" \
-            "$SUMS"
+            "$SUMS" \
+            "$INFO"
