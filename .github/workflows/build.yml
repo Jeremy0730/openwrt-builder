@@ -8,23 +8,33 @@ on:
         required: true
         type: string
         default: "25.12.7"
+      preset:
+        description: "Build preset from presets/*.env (e.g. ax6000-headless or ax6000-headless.env). Use none for official OpenWrt package defaults."
+        required: false
+        type: string
+        default: "none"
       target:
-        description: "ImageBuilder target (e.g. mediatek/filogic, x86/64, qualcommax/ipq807x, ramips/mt7621)"
-        required: true
+        description: "ImageBuilder target (e.g. mediatek/filogic). Leave empty to use the selected preset or script default."
+        required: false
         type: string
-        default: "mediatek/filogic"
+        default: ""
       profile:
-        description: "Device profile (e.g. xiaomi_redmi-router-ax6000-stock, generic)"
-        required: true
+        description: "Device profile (e.g. xiaomi_redmi-router-ax6000-stock). Leave empty to use the selected preset or script default."
+        required: false
         type: string
-        default: "xiaomi_redmi-router-ax6000-stock"
+        default: ""
       include_temp_status:
-        description: Include custom LuCI homepage temperature display overlay (requires LuCI in the image)
-        required: true
-        type: boolean
-        default: false
+        description: "Include LuCI homepage temperature overlay (true/false). Leave empty to use preset or script default (false)."
+        required: false
+        type: string
+        default: ""
+      include_status_script:
+        description: "Include /usr/bin/status helper (true/false). Leave empty to use preset or script default (false)."
+        required: false
+        type: string
+        default: ""
       custom_feeds:
-        description: "Extra apk feed URLs (space/comma-separated packages.adb or feed base URLs)"
+        description: "Extra apk feed URLs (space/comma-separated). Leave empty to use preset or none."
         required: false
         type: string
         default: ""
@@ -34,7 +44,7 @@ on:
         type: string
         default: ""
       extra_packages:
-        description: "Extra packages to install/remove (space-separated). Also list package names provided by custom_feeds / github_releases."
+        description: "Extra packages to install/remove (space-separated). Leave empty to use preset or official defaults."
         required: false
         type: string
         default: ""
@@ -78,10 +88,12 @@ jobs:
       - name: Build firmware
         env:
           OPENWRT_VERSION: ${{ inputs.openwrt_version }}
+          PRESET: ${{ inputs.preset }}
           TARGET: ${{ inputs.target }}
           PROFILE: ${{ inputs.profile }}
           EXTRA_IMAGE_NAME: custom
           INCLUDE_TEMP_STATUS: ${{ inputs.include_temp_status }}
+          INCLUDE_STATUS_SCRIPT: ${{ inputs.include_status_script }}
           CUSTOM_FEEDS: ${{ inputs.custom_feeds }}
           GITHUB_RELEASES: ${{ inputs.github_releases }}
           EXTRA_PACKAGES: ${{ inputs.extra_packages }}
@@ -93,7 +105,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-${{ inputs.openwrt_version }}-${{ inputs.profile }}
+          name: openwrt-${{ inputs.openwrt_version }}-${{ inputs.preset != 'none' && inputs.preset || inputs.profile || 'default' }}
           path: |
             out/
           if-no-files-found: error
@@ -102,10 +114,14 @@ jobs:
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
+          OPENWRT_VERSION: ${{ inputs.openwrt_version }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          TAG="v${{ inputs.openwrt_version }}-r${{ github.run_number }}"
-          TITLE="OpenWrt ${{ inputs.openwrt_version }} ${{ inputs.target }} / ${{ inputs.profile }} (#${{ github.run_number }})"
+          TAG="v${OPENWRT_VERSION}-r${RUN_NUMBER}"
+          # Prefer resolved TARGET/PROFILE from build-info (handles empty workflow inputs + presets).
+          TITLE_LINE=$(head -n1 out/build-info.txt)
+          TITLE="${TITLE_LINE} (#${RUN_NUMBER})"
           NOTES="$(cat out/build-info.txt)"
           shopt -s nullglob
           ASSETS=(out/*)
