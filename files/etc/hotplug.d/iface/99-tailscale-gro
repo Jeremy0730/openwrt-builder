@@ -1,0 +1,6 @@
+#!/bin/sh
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$INTERFACE" = "wan" ] || exit 0
+command -v ethtool >/dev/null || exit 0
+ethtool -K wan rx-udp-gro-forwarding on 2>/dev/null
+ethtool -K wan rx-gro-list off 2>/dev/null

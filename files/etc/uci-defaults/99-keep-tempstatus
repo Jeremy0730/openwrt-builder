@@ -1,0 +1,16 @@
+#!/bin/sh
+# Ensure custom files survive future sysupgrades.
+CONF=/etc/sysupgrade.conf
+PATHS="
+/usr/share/rpcd/ucode/luci.tempstatus
+/usr/share/rpcd/acl.d/luci-tempstatus.json
+/www/luci-static/resources/view/status/include/10_system.js
+/etc/hotplug.d/iface/99-tailscale-gro
+"
+
+touch "$CONF"
+for p in $PATHS; do
+	grep -qxF "$p" "$CONF" 2>/dev/null || echo "$p" >> "$CONF"
+done
+
+exit 0
