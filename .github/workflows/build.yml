@@ -34,7 +34,7 @@ on:
         type: boolean
         default: true
       include_domain_limit:
-        description: Fetch & include Domain Rate Limit (domain-limit core; + LuCI app when LuCI enabled)
+        description: Include Domain Rate Limit from GitHub Releases (domain-limit; + luci-app when LuCI enabled)
         required: true
         type: boolean
         default: true
@@ -43,23 +43,18 @@ on:
         required: true
         type: boolean
         default: true
-      domain_limit_repo:
-        description: "Domain Rate Limit GitHub repo (owner/repo)"
+      custom_feeds:
+        description: "Extra apk feed URLs (space/comma-separated packages.adb or feed base URLs)"
         required: false
         type: string
-        default: "Jeremy0730/luci-app-domain-limit"
-      domain_limit_ref:
-        description: Domain Rate Limit git ref (branch/tag/commit)
-        required: false
-        type: string
-        default: "main"
-      custom_repos:
-        description: "Extra GitHub package repos (space/comma-separated: owner/repo, owner/repo@ref, or URL)"
+        default: ""
+      github_releases:
+        description: "GitHub repos to pull .apk assets from (owner/repo, owner/repo@tag, or URL; space/comma-separated)"
         required: false
         type: string
         default: ""
       extra_packages:
-        description: Extra packages to install/remove (space-separated, e.g. "htop curl -ppp")
+        description: "Extra packages to install/remove (space-separated). Also list package names provided by custom_feeds / github_releases."
         required: false
         type: string
         default: ""
@@ -84,6 +79,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
+            curl \
             file \
             gawk \
             gettext \
@@ -110,10 +106,10 @@ jobs:
           INCLUDE_WOL: ${{ inputs.include_wol }}
           INCLUDE_DOMAIN_LIMIT: ${{ inputs.include_domain_limit }}
           INCLUDE_TEMP_STATUS: ${{ inputs.include_temp_status }}
-          DOMAIN_LIMIT_REPO: ${{ inputs.domain_limit_repo }}
-          DOMAIN_LIMIT_REF: ${{ inputs.domain_limit_ref }}
-          CUSTOM_REPOS: ${{ inputs.custom_repos }}
+          CUSTOM_FEEDS: ${{ inputs.custom_feeds }}
+          GITHUB_RELEASES: ${{ inputs.github_releases }}
           EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           chmod +x ./build.sh
           ./build.sh
