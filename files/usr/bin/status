@@ -1,0 +1,63 @@
+#!/bin/sh
+
+echo "=== System ==="
+. /etc/openwrt_release 2>/dev/null
+printf "Hostname : %s\n" "$(uci -q get system.@system[0].hostname || cat /proc/sys/kernel/hostname)"
+printf "Firmware : %s\n" "${DISTRIB_DESCRIPTION:-OpenWrt}"
+printf "Kernel   : %s\n" "$(uname -r)"
+printf "Uptime   : %s\n" "$(uptime | sed 's/^ *//')"
+
+echo ""
+echo "=== Memory ==="
+free -h
+
+echo ""
+echo "=== Storage ==="
+df -h / /overlay /tmp 2>/dev/null | awk '!seen[$0]++'
+
+echo ""
+echo "=== Temperature ==="
+if [ -r /sys/class/thermal/thermal_zone0/temp ]; then
+  awk '{printf "CPU      : %.1f°C\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp
+fi
+for f in /sys/class/ieee80211/phy*/hwmon*/temp1_input; do
+  [ -r "$f" ] || continue
+  phy=$(echo "$f" | sed -n 's|.*/\(phy[0-9]*\)/.*|\1|p')
+  awk -v p="$phy" '{printf "WiFi %-4s: %.1f°C\n", p, $1/1000}' "$f"
+done
+
+echo ""
+echo "=== Network ==="
+for iface in wan lan; do
+  st=$(ubus call "network.interface.$iface" status 2>/dev/null) || continue
+  ip=$(echo "$st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+  up=$(echo "$st" | jsonfilter -e '@.up' 2>/dev/null)
+  printf "%-8s : up=%s ip=%s\n" "$iface" "${up:-?}" "${ip:-none}"
+done
+
+if command -v iw >/dev/null 2>&1; then
+  echo ""
+  echo "=== Wi-Fi Clients ==="
+  for dev in $(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}'); do
+    cnt=$(iw dev "$dev" station dump 2>/dev/null | grep -c '^Station ')
+    printf "%-10s: %s connected\n" "$dev" "$cnt"
+  done
+fi
+
+if [ -r /tmp/dhcp.leases ]; then
+  echo ""
+  echo "=== DHCP Leases ($(wc -l < /tmp/dhcp.leases)) ==="
+  awk '{printf "%-15s %-17s %s\n", $3, $2, $4}' /tmp/dhcp.leases
+fi
+
+if command -v tailscale >/dev/null 2>&1; then
+  echo ""
+  echo "=== Tailscale ==="
+  tailscale status 2>/dev/null || echo "not running"
+fi
+
+if [ -r /etc/config/domain-limit ]; then
+  echo ""
+  echo "=== Domain Rate Limit ==="
+  printf "Enabled  : %s\n" "$(uci -q get domain-limit.global.enabled || echo '?')"
+fi
