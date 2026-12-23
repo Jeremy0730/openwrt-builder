@@ -8,26 +8,56 @@ on:
         required: true
         type: string
         default: "25.12.7"
+      target:
+        description: "ImageBuilder target (e.g. mediatek/filogic, x86/64, qualcommax/ipq807x, ramips/mt7621)"
+        required: true
+        type: string
+        default: "mediatek/filogic"
+      profile:
+        description: "Device profile (e.g. xiaomi_redmi-router-ax6000-stock, generic)"
+        required: true
+        type: string
+        default: "xiaomi_redmi-router-ax6000-stock"
+      include_luci:
+        description: Include LuCI web UI (uhttpd / port 80). Disable for headless pure-SSH builds.
+        required: true
+        type: boolean
+        default: true
       include_tailscale:
-        description: Include Tailscale + LuCI app & GRO optimization
+        description: Include Tailscale (+ LuCI app when LuCI enabled) & GRO optimization
         required: true
         type: boolean
         default: true
       include_wol:
-        description: Include Wake on LAN (luci-app-wol + etherwake + ethtool)
+        description: Include Wake on LAN (etherwake; + luci-app-wol when LuCI enabled)
         required: true
         type: boolean
         default: true
       include_domain_limit:
-        description: Include Domain Rate Limit (luci-app-domain-limit + dnsmasq-full)
+        description: Fetch & include Domain Rate Limit (domain-limit core; + LuCI app when LuCI enabled)
         required: true
         type: boolean
         default: true
       include_temp_status:
-        description: Include LuCI homepage temperature display
+        description: Include LuCI homepage temperature display (requires include_luci)
         required: true
         type: boolean
         default: true
+      domain_limit_repo:
+        description: "Domain Rate Limit GitHub repo (owner/repo)"
+        required: false
+        type: string
+        default: "Jeremy0730/luci-app-domain-limit"
+      domain_limit_ref:
+        description: Domain Rate Limit git ref (branch/tag/commit)
+        required: false
+        type: string
+        default: "main"
+      custom_repos:
+        description: "Extra GitHub package repos (space/comma-separated: owner/repo, owner/repo@ref, or URL)"
+        required: false
+        type: string
+        default: ""
       extra_packages:
         description: Extra packages to install/remove (space-separated, e.g. "htop curl -ppp")
         required: false
@@ -72,11 +102,17 @@ jobs:
       - name: Build firmware
         env:
           OPENWRT_VERSION: ${{ inputs.openwrt_version }}
+          TARGET: ${{ inputs.target }}
+          PROFILE: ${{ inputs.profile }}
           EXTRA_IMAGE_NAME: custom
+          INCLUDE_LUCI: ${{ inputs.include_luci }}
           INCLUDE_TAILSCALE: ${{ inputs.include_tailscale }}
           INCLUDE_WOL: ${{ inputs.include_wol }}
           INCLUDE_DOMAIN_LIMIT: ${{ inputs.include_domain_limit }}
           INCLUDE_TEMP_STATUS: ${{ inputs.include_temp_status }}
+          DOMAIN_LIMIT_REPO: ${{ inputs.domain_limit_repo }}
+          DOMAIN_LIMIT_REF: ${{ inputs.domain_limit_ref }}
+          CUSTOM_REPOS: ${{ inputs.custom_repos }}
           EXTRA_PACKAGES: ${{ inputs.extra_packages }}
         run: |
           chmod +x ./build.sh
@@ -85,11 +121,9 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-${{ inputs.openwrt_version }}-ax6000-stock
+          name: openwrt-${{ inputs.openwrt_version }}-${{ inputs.profile }}
           path: |
-            out/*stock-squashfs-sysupgrade.bin
-            out/sha256sums.txt
-            out/build-info.txt
+            out/
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -99,13 +133,15 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${{ inputs.openwrt_version }}-r${{ github.run_number }}"
-          BIN="$(ls -1 out/*stock-squashfs-sysupgrade.bin | head -n 1)"
-          SUMS="out/sha256sums.txt"
-          INFO="out/build-info.txt"
-          NOTES="$(cat "$INFO")"
+          TITLE="OpenWrt ${{ inputs.openwrt_version }} ${{ inputs.target }} / ${{ inputs.profile }} (#${{ github.run_number }})"
+          NOTES="$(cat out/build-info.txt)"
+          shopt -s nullglob
+          ASSETS=(out/*)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "No files in out/ to publish" >&2
+            exit 1
+          fi
           gh release create "$TAG" \
-            --title "OpenWrt ${{ inputs.openwrt_version }} AX6000 stock (#${{ github.run_number }})" \
+            --title "$TITLE" \
             --notes "$NOTES" \
-            "$BIN" \
-            "$SUMS" \
-            "$INFO"
+            "${ASSETS[@]}"
