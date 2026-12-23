@@ -3,29 +3,29 @@
 # Run on Linux or WSL Ubuntu.
 #
 # Layout expected next to this script:
-#   files/      — custom rootfs overlay (selectively staged by feature flags)
+#   files/      — optional rootfs overlay (temp-status / Tailscale GRO)
 #   packages/   — optional local drop-in .apk packages
 #
 # Device selection (defaults = Xiaomi Redmi AX6000 stock):
 #   TARGET           e.g. mediatek/filogic, x86/64, qualcommax/ipq807x
 #   PROFILE          e.g. xiaomi_redmi-router-ax6000-stock, generic
 #
-# Feature flags (default true for local builds):
-#   INCLUDE_LUCI, INCLUDE_TAILSCALE, INCLUDE_WOL, INCLUDE_DOMAIN_LIMIT,
-#   INCLUDE_TEMP_STATUS
-# Extra packages (optional, space-separated):
-#   EXTRA_PACKAGES   e.g. "htop curl -ppp"
+# By default the image uses the official OpenWrt package set for the
+# selected TARGET/PROFILE (nothing added or removed). Customize with:
 #
-# Third-party package sources (space/comma-separated):
-#   CUSTOM_FEEDS     External OpenWrt 25.12 apk feed URLs
-#                    (packages.adb URL or feed base URL)
+#   EXTRA_PACKAGES   Space-separated packages to add or remove, e.g.
+#                    "htop curl -ppp" or
+#                    "domain-limit luci-app-domain-limit dnsmasq-full -dnsmasq"
+#   CUSTOM_FEEDS     External OpenWrt 25.12 apk feed URLs (packages.adb or
+#                    feed base URL; space/comma-separated)
 #   GITHUB_RELEASES  GitHub repos whose Release .apk assets are downloaded
 #                    into ImageBuilder packages/: owner/repo, owner/repo@tag,
 #                    or a GitHub URL
+#   INCLUDE_TEMP_STATUS  Optional LuCI homepage temperature overlay
+#                        (default false; requires LuCI in the image)
 #
-# Domain Rate Limit (INCLUDE_DOMAIN_LIMIT=true) defaults to downloading
-# Jeremy0730/luci-app-domain-limit from GitHub Releases (override with
-# DOMAIN_LIMIT_RELEASE, e.g. Jeremy0730/luci-app-domain-limit@v2.4.0).
+# When EXTRA_PACKAGES includes the token "tailscale", the WAN GRO hotplug
+# overlay (files/etc/hotplug.d/iface/99-tailscale-gro) is staged automatically.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -37,15 +37,10 @@ PROFILE="${PROFILE:-xiaomi_redmi-router-ax6000-stock}"
 EXTRA_IMAGE_NAME="${EXTRA_IMAGE_NAME:-custom}"
 OUT_DIR="${OUT_DIR:-out}"
 
-INCLUDE_LUCI="${INCLUDE_LUCI:-true}"
-INCLUDE_TAILSCALE="${INCLUDE_TAILSCALE:-true}"
-INCLUDE_WOL="${INCLUDE_WOL:-true}"
-INCLUDE_DOMAIN_LIMIT="${INCLUDE_DOMAIN_LIMIT:-true}"
-INCLUDE_TEMP_STATUS="${INCLUDE_TEMP_STATUS:-true}"
+INCLUDE_TEMP_STATUS="${INCLUDE_TEMP_STATUS:-false}"
 EXTRA_PACKAGES="${EXTRA_PACKAGES:-}"
 CUSTOM_FEEDS="${CUSTOM_FEEDS:-}"
 GITHUB_RELEASES="${GITHUB_RELEASES:-}"
-DOMAIN_LIMIT_RELEASE="${DOMAIN_LIMIT_RELEASE:-Jeremy0730/luci-app-domain-limit}"
 
 # mediatek/filogic -> mediatek-filogic
 TARGET_SLUG="${TARGET//\//-}"
@@ -178,15 +173,24 @@ resolve_feed_url() {
 }
 
 # Best-effort: fetch signing keys so CONFIG_SIGNATURE_CHECK builds can use the feed.
+# Probes common key filenames (including domain-limit.pem) under feed-adjacent
+# keys/ directories; no package-specific repo names are hardcoded.
 install_feed_keys() {
   local adb_url="$1"
   local base="${adb_url%/*}"          # .../apk
   local root="${base%/*}"             # site root (parent of apk/)
   local keydir candidate keyfile name
   local -a key_roots=("$root/keys" "$base/keys" "$root" "$base")
+  local -a key_names=(
+    domain-limit.pem
+    public.pem
+    key.pem
+    feed.pem
+    packages.pem
+  )
 
   for keydir in "${key_roots[@]}"; do
-    for name in domain-limit.pem public.pem key.pem; do
+    for name in "${key_names[@]}"; do
       candidate="${keydir}/${name}"
       if [ "$(http_code "$candidate")" = "200" ]; then
         keyfile="$IB/keys/$(basename "$candidate")"
@@ -387,94 +391,35 @@ if [ ! -d files ]; then
   die "Missing files/ overlay directory"
 fi
 
-# Package selection: slim base — keep OpenWrt mbedTLS, omit attended sysupgrade,
-# drop unused IPv6/PPP helpers.
-PACKAGES="-ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only"
+# Exact token match in a whitespace-separated package list (ignores -pkg removals).
+packages_has() {
+  local needle="$1"
+  local haystack="$2"
+  local tok
+  for tok in $haystack; do
+    case "$tok" in
+      -*) continue ;;
+      "$needle") return 0 ;;
+    esac
+  done
+  return 1
+}
 
-if is_true "$INCLUDE_LUCI"; then
-  PACKAGES="$PACKAGES luci"
-else
-  # Headless pure-SSH: no web UI / port 80.
-  PACKAGES="$PACKAGES -luci -luci-light -luci-ssl -uhttpd -uhttpd-mod-ubus"
-  INCLUDE_TEMP_STATUS=false
-fi
-
-NEED_ETHTOOL=false
-
-if is_true "$INCLUDE_TAILSCALE"; then
-  PACKAGES="$PACKAGES tailscale"
-  NEED_ETHTOOL=true
-  if is_true "$INCLUDE_LUCI"; then
-    PACKAGES="$PACKAGES luci-app-tailscale-community"
-  fi
-fi
-
-if is_true "$INCLUDE_WOL"; then
-  PACKAGES="$PACKAGES etherwake"
-  NEED_ETHTOOL=true
-  if is_true "$INCLUDE_LUCI"; then
-    PACKAGES="$PACKAGES luci-app-wol"
-  fi
-fi
-
-if is_true "$NEED_ETHTOOL"; then
-  PACKAGES="$PACKAGES ethtool"
-fi
-
-if is_true "$INCLUDE_DOMAIN_LIMIT"; then
-  PACKAGES="$PACKAGES domain-limit dnsmasq-full -dnsmasq"
-  if is_true "$INCLUDE_LUCI"; then
-    PACKAGES="$PACKAGES luci-app-domain-limit"
-  fi
-fi
-
-if [ -n "${EXTRA_PACKAGES// }" ]; then
-  PACKAGES="$PACKAGES $EXTRA_PACKAGES"
-fi
-
-PACKAGES=$(echo "$PACKAGES" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')
-
-# When Domain Rate Limit is enabled, ensure its GitHub Release is fetched
-# unless the caller already listed the same repo in GITHUB_RELEASES.
+# Default: official OpenWrt package set for TARGET/PROFILE (empty USER_PACKAGES).
+# Callers customize exclusively via EXTRA_PACKAGES / feeds / GitHub Releases.
+PACKAGES=$(normalize_list "$EXTRA_PACKAGES")
 RELEASE_LIST=$(normalize_list "$GITHUB_RELEASES")
-if is_true "$INCLUDE_DOMAIN_LIMIT"; then
-  DL_SPEC=$(normalize_list "$DOMAIN_LIMIT_RELEASE")
-  [ -n "$DL_SPEC" ] || die "DOMAIN_LIMIT_RELEASE is empty"
-  DL_FIRST="${DL_SPEC%% *}"
-  parse_github_release_spec "$DL_FIRST"
-  DL_WANT="${_GH_OWNER}/${_GH_REPO}"
-  already=false
-  if [ -n "$RELEASE_LIST" ]; then
-    for spec in $RELEASE_LIST; do
-      parse_github_release_spec "$spec"
-      if [ "${_GH_OWNER}/${_GH_REPO}" = "$DL_WANT" ]; then
-        already=true
-        break
-      fi
-    done
-  fi
-  if ! $already; then
-    RELEASE_LIST=$(normalize_list "${RELEASE_LIST} ${DL_FIRST}")
-  fi
-fi
 
 echo "=== Build configuration ==="
 echo "OPENWRT_VERSION=$OPENWRT_VERSION"
 echo "TARGET=$TARGET"
 echo "PROFILE=$PROFILE"
 echo "EXTRA_IMAGE_NAME=$EXTRA_IMAGE_NAME"
-echo "INCLUDE_LUCI=$INCLUDE_LUCI"
-echo "INCLUDE_TAILSCALE=$INCLUDE_TAILSCALE"
-echo "INCLUDE_WOL=$INCLUDE_WOL"
-echo "INCLUDE_DOMAIN_LIMIT=$INCLUDE_DOMAIN_LIMIT"
 echo "INCLUDE_TEMP_STATUS=$INCLUDE_TEMP_STATUS"
 echo "EXTRA_PACKAGES=${EXTRA_PACKAGES:-<none>}"
 echo "CUSTOM_FEEDS=${CUSTOM_FEEDS:-<none>}"
 echo "GITHUB_RELEASES=${RELEASE_LIST:-<none>}"
-if is_true "$INCLUDE_DOMAIN_LIMIT"; then
-  echo "DOMAIN_LIMIT_RELEASE=$DOMAIN_LIMIT_RELEASE"
-fi
-echo "PACKAGES=$PACKAGES"
+echo "PACKAGES=${PACKAGES:-<official defaults>}"
 echo "IB_URL=$IB_URL"
 echo "==========================="
 
@@ -522,28 +467,9 @@ elif [ -f "$IB/repositories.orig" ]; then
   cp -f "$IB/repositories.orig" "$IB/repositories"
 fi
 
-# GitHub Releases .apk downloads (includes Domain Rate Limit when enabled).
+# GitHub Releases .apk downloads.
 if [ -n "$RELEASE_LIST" ]; then
   fetch_github_releases "$RELEASE_LIST"
-fi
-
-if is_true "$INCLUDE_DOMAIN_LIMIT"; then
-  # Default path downloads Release assets into $IB/packages/. Custom feeds can
-  # also satisfy these package names without a local file.
-  if ! ls "$IB/packages"/domain-limit-*.apk >/dev/null 2>&1; then
-    if [ -z "$FEED_LIST" ]; then
-      die "domain-limit-*.apk missing after GitHub Releases fetch (required when INCLUDE_DOMAIN_LIMIT=true). Check DOMAIN_LIMIT_RELEASE=$DOMAIN_LIMIT_RELEASE"
-    else
-      echo "Note: domain-limit-*.apk not in local packages/; relying on CUSTOM_FEEDS to provide it."
-    fi
-  fi
-  if is_true "$INCLUDE_LUCI" && ! ls "$IB/packages"/luci-app-domain-limit-*.apk >/dev/null 2>&1; then
-    if [ -z "$FEED_LIST" ]; then
-      die "luci-app-domain-limit-*.apk missing after GitHub Releases fetch (required when INCLUDE_LUCI=true and INCLUDE_DOMAIN_LIMIT=true)"
-    else
-      echo "Note: luci-app-domain-limit-*.apk not in local packages/; relying on CUSTOM_FEEDS to provide it."
-    fi
-  fi
 fi
 
 # --- Overlay staging ---------------------------------------------------------
@@ -561,11 +487,13 @@ stage_file() {
   cp -a "$src" "$dest"
 }
 
-if is_true "$INCLUDE_TAILSCALE"; then
+# Stage Tailscale WAN GRO hotplug when the tailscale package is requested.
+if packages_has "tailscale" "$PACKAGES"; then
   stage_file files/etc/hotplug.d/iface/99-tailscale-gro
 fi
 
-if is_true "$INCLUDE_TEMP_STATUS" && is_true "$INCLUDE_LUCI"; then
+# Optional LuCI homepage temperature display (requires LuCI in the image).
+if is_true "$INCLUDE_TEMP_STATUS"; then
   stage_file files/usr/share/rpcd/acl.d/luci-tempstatus.json
   stage_file files/usr/share/rpcd/ucode/luci.tempstatus
   stage_file files/www/luci-static/resources/view/status/include/10_system.js
@@ -657,21 +585,14 @@ done
 {
   echo "OpenWrt ${OPENWRT_VERSION} — ${TARGET} / ${PROFILE}"
   echo
-  echo "Enabled features:"
-  echo "- INCLUDE_LUCI=${INCLUDE_LUCI}"
-  echo "- INCLUDE_TAILSCALE=${INCLUDE_TAILSCALE}"
-  echo "- INCLUDE_WOL=${INCLUDE_WOL}"
-  echo "- INCLUDE_DOMAIN_LIMIT=${INCLUDE_DOMAIN_LIMIT}"
+  echo "Build options:"
   echo "- INCLUDE_TEMP_STATUS=${INCLUDE_TEMP_STATUS}"
   echo "- EXTRA_PACKAGES=${EXTRA_PACKAGES:-<none>}"
   echo "- CUSTOM_FEEDS=${CUSTOM_FEEDS:-<none>}"
   echo "- GITHUB_RELEASES=${RELEASE_LIST:-<none>}"
-  if is_true "$INCLUDE_DOMAIN_LIMIT"; then
-    echo "- DOMAIN_LIMIT_RELEASE=${DOMAIN_LIMIT_RELEASE}"
-  fi
   echo
-  echo "PACKAGES:"
-  echo "$PACKAGES"
+  echo "PACKAGES (USER_PACKAGES; empty = official defaults):"
+  echo "${PACKAGES:-<official defaults>}"
   echo
   echo "Images:"
   for img in "${IMAGES[@]}"; do

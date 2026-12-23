@@ -1,6 +1,6 @@
 # 红米 AX6000：从 ImmortalWrt 升级到官方 OpenWrt 25.12.7
 
-本仓库是通用的 **OpenWrt Firmware Builder**。下面以默认预设（`mediatek/filogic` / `xiaomi_redmi-router-ax6000-stock`）说明如何从 ImmortalWrt 迁到官方 OpenWrt，并带上 Domain Rate Limit、Tailscale、Wake on LAN、首页温度等可选功能。
+本仓库是通用的 **OpenWrt Firmware Builder**。下面以默认预设（`mediatek/filogic` / `xiaomi_redmi-router-ax6000-stock`）说明如何从 ImmortalWrt 迁到官方 OpenWrt。默认构建与官方包集合一致；Tailscale、Wake on LAN、Domain Rate Limit、首页温度等通过 `EXTRA_PACKAGES` / `GITHUB_RELEASES` / `CUSTOM_FEEDS` / `INCLUDE_TEMP_STATUS` 按需加入。
 
 ## 一、路由器现状（SSH 只读检查结果）
 - 固件：ImmortalWrt 25.12.1 r37978-cd0a06bfd3fd，内核 6.12.94，目标 mediatek/filogic，包管理器是 apk（不是 opkg）。
@@ -9,10 +9,10 @@
 - 管理地址 192.168.6.1/24，WAN 为 DHCP，时区 Australia/Darwin，Wi-Fi 加密 sae-mixed，国家码 AU。
 
 已装的相关软件：
-- **Domain Rate Limit**：现已拆成 `domain-limit`（无界面核心）与 `luci-app-domain-limit`（LuCI 界面），见 https://github.com/Jeremy0730/luci-app-domain-limit 。构建脚本会在编译前从该仓库拉取并打包。依赖 `dnsmasq-full`、`firewall4`；界面包另依赖 `luci-base`。配置文件是 `/etc/config/domain-limit`。
-- **Tailscale**：`tailscale` +（可选）`luci-app-tailscale-community`，附带 `/etc/hotplug.d/iface/99-tailscale-gro`。
+- **Domain Rate Limit**：现已拆成 `domain-limit`（无界面核心）与 `luci-app-domain-limit`（LuCI 界面），见 https://github.com/Jeremy0730/luci-app-domain-limit 。通过通用的 `GITHUB_RELEASES` / `CUSTOM_FEEDS` + `EXTRA_PACKAGES` 导入。依赖 `dnsmasq-full`、`firewall4`；界面包另依赖 `luci-base`。配置文件是 `/etc/config/domain-limit`。
+- **Tailscale**：`tailscale` +（可选）`luci-app-tailscale-community`；当 `EXTRA_PACKAGES` 含 `tailscale` 时会自动打入 `/etc/hotplug.d/iface/99-tailscale-gro`。
 - **Wake on LAN**：`etherwake` +（可选）`luci-app-wol`。
-- **首页温度**：官方 OpenWrt 没有 ImmortalWrt 的 `autocore`，需要本仓库 `files/` 里的 LuCI 覆盖（仅在 `INCLUDE_LUCI=true` 且 `INCLUDE_TEMP_STATUS=true` 时打入）。
+- **首页温度**：官方 OpenWrt 没有 ImmortalWrt 的 `autocore`，需要本仓库 `files/` 里的 LuCI 覆盖（`INCLUDE_TEMP_STATUS=true`，且镜像内需有 LuCI）。
 
 ## 二、官方版本与目标
 - 官方稳定版示例：**OpenWrt 25.12.7**（同样使用 apk）。
@@ -21,21 +21,23 @@
 
 ## 三、推荐方式：本仓库 ImageBuilder / GitHub Actions
 
-本地构建（默认就是 AX6000 stock）：
+本地构建（默认就是 AX6000 stock，包集合与官方一致）：
 
 ```bash
 ./build.sh
 # 指定版本
 OPENWRT_VERSION=25.12.7 ./build.sh
+# 精简 + Domain Rate Limit（含 LuCI 界面）
+GITHUB_RELEASES="Jeremy0730/luci-app-domain-limit" \
+EXTRA_PACKAGES="-ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only domain-limit luci-app-domain-limit dnsmasq-full -dnsmasq" \
+./build.sh
 # 纯 SSH、无 80 端口网页后台
-INCLUDE_LUCI=false ./build.sh
+EXTRA_PACKAGES="-luci -luci-light -luci-ssl -uhttpd -uhttpd-mod-ubus" ./build.sh
 ```
 
-或在 GitHub **Actions → Build OpenWrt Firmware → Run workflow** 中填写 `target` / `profile`，勾选功能后构建；产物在 **Artifacts** / **Releases**。
+或在 GitHub **Actions → Build OpenWrt Firmware → Run workflow** 中填写 `target` / `profile`，并用 `github_releases` / `custom_feeds` + `extra_packages` 导入第三方包；可选打开 `include_temp_status`。产物在 **Artifacts** / **Releases**。
 
 产物在 `out/`：匹配到的 `*sysupgrade*` 镜像、`sha256sums.txt`、`build-info.txt`。
-
-默认精简基线：保留官方 mbedTLS（不做 OpenSSL 替换）、不装 `luci-app-attendedsysupgrade`，并排除 `-ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only`。Domain Rate Limit 在构建前从 GitHub 拉取；`INCLUDE_LUCI=false` 时只装 `domain-limit` 核心，不装 LuCI 界面包。
 
 ### 可选：Firmware Selector（仅官方包）
 https://firmware-selector.openwrt.org/?version=25.12.7 只能安装官方软件源里的包，**无法直接加入** domain-limit。若只用官方包，可搜索 `Redmi Router AX6000`，选 **Xiaomi Redmi Router AX6000 (stock layout)**。

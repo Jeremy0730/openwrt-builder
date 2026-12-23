@@ -18,31 +18,11 @@ on:
         required: true
         type: string
         default: "xiaomi_redmi-router-ax6000-stock"
-      include_luci:
-        description: Include LuCI web UI (uhttpd / port 80). Disable for headless pure-SSH builds.
-        required: true
-        type: boolean
-        default: true
-      include_tailscale:
-        description: Include Tailscale (+ LuCI app when LuCI enabled) & GRO optimization
-        required: true
-        type: boolean
-        default: true
-      include_wol:
-        description: Include Wake on LAN (etherwake; + luci-app-wol when LuCI enabled)
-        required: true
-        type: boolean
-        default: true
-      include_domain_limit:
-        description: Include Domain Rate Limit from GitHub Releases (domain-limit; + luci-app when LuCI enabled)
-        required: true
-        type: boolean
-        default: true
       include_temp_status:
-        description: Include LuCI homepage temperature display (requires include_luci)
+        description: Include custom LuCI homepage temperature display overlay (requires LuCI in the image)
         required: true
         type: boolean
-        default: true
+        default: false
       custom_feeds:
         description: "Extra apk feed URLs (space/comma-separated packages.adb or feed base URLs)"
         required: false
@@ -101,10 +81,6 @@ jobs:
           TARGET: ${{ inputs.target }}
           PROFILE: ${{ inputs.profile }}
           EXTRA_IMAGE_NAME: custom
-          INCLUDE_LUCI: ${{ inputs.include_luci }}
-          INCLUDE_TAILSCALE: ${{ inputs.include_tailscale }}
-          INCLUDE_WOL: ${{ inputs.include_wol }}
-          INCLUDE_DOMAIN_LIMIT: ${{ inputs.include_domain_limit }}
           INCLUDE_TEMP_STATUS: ${{ inputs.include_temp_status }}
           CUSTOM_FEEDS: ${{ inputs.custom_feeds }}
           GITHUB_RELEASES: ${{ inputs.github_releases }}
