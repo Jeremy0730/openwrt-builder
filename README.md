@@ -14,9 +14,11 @@
 | LuCI homepage temperature | `include_temp_status` / `INCLUDE_TEMP_STATUS` | 自定义 rpcd / LuCI 页面，状态页显示 CPU / WiFi 温度（`Temperature`） |
 | Extra packages | `extra_packages` / `EXTRA_PACKAGES` | 额外安装或移除的包（空格分隔，例如 `htop curl -ppp`） |
 
-始终包含：`luci`、`luci-app-attendedsysupgrade`、`wpad-openssl`、`libustream-openssl`、`apk-openssl`（替换对应 mbedtls 变体）。
+始终包含：`luci`（沿用 OpenWrt 25.12 默认 mbedTLS：`wpad-basic-mbedtls`、`libustream-mbedtls`、`apk-mbedtls`）。
 
-固件为 **英文 LuCI**（不包含 `luci-i18n-*-zh-cn` 语言包）。
+默认从 mediatek/filogic 配置中排除：`-ppp`、`-ppp-mod-pppoe`、`-odhcp6c`、`-odhcpd-ipv6only`（本机不使用 PPPoE / IPv6）。另请求 `-luci-proto-ipv6`；因 `luci-light` 硬依赖，ImageBuilder/apk 仍会装入该 LuCI 协议辅助包，真正去掉的是 odhcp IPv6 用户态。
+
+固件为 **英文 LuCI**（不包含 `luci-i18n-*-zh-cn` 语言包）。不包含 `luci-app-attendedsysupgrade`。
 
 自定义文件位于 `files/`（按勾选功能选择性打入固件），本地 apk 位于 `packages/`。开启温度显示时，`99-keep-tempstatus` 会把**实际存在**的自定义路径写入 `/etc/sysupgrade.conf`。
 

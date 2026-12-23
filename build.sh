@@ -47,7 +47,11 @@ if is_true "$INCLUDE_DOMAIN_LIMIT" && [ ! -f "$PKG_APP" ]; then
 fi
 
 # Base packages always included.
-PACKAGES="luci luci-app-attendedsysupgrade wpad-openssl -wpad-basic-mbedtls libustream-openssl -libustream-mbedtls apk-openssl -apk-mbedtls"
+# Keep OpenWrt 25.12 default mbedTLS stack (wpad-basic-mbedtls, libustream-mbedtls, apk-mbedtls).
+# Drop PPPoE and IPv6 DHCP userspace from the mediatek/filogic default profile.
+# -luci-proto-ipv6 is requested for consistency, but luci-light hard-depends on it so
+# apk still installs that tiny LuCI helper; odhcp6c/odhcpd-ipv6only are what actually go away.
+PACKAGES="luci -ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only -luci-proto-ipv6"
 
 if is_true "$INCLUDE_TAILSCALE"; then
   PACKAGES="$PACKAGES tailscale luci-app-tailscale-community"

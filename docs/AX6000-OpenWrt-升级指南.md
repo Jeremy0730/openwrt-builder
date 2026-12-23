@@ -17,7 +17,7 @@
 ## 二、官方版本与目标
 - 截至 2026-12-23，官方最新稳定版是 **OpenWrt 25.12.7**（r33553-be3d18fc70，内核 6.12.122），同样使用 apk。
 - 要选的是 **Xiaomi Redmi Router AX6000 (stock layout)**，profile 名 `xiaomi_redmi-router-ax6000-stock`。刷机文件是 `...stock-squashfs-sysupgrade.bin`。**不要选 ubootmod**，也不要用 .itb 文件。
-- 官方软件源 25.12.7 里有：tailscale 1.106.4-r2、luci-app-tailscale-community、luci-app-wol、etherwake、dnsmasq-full、wpad-openssl、ethtool，以及各中文语言包。
+- 官方软件源 25.12.7 里有：tailscale 1.106.4-r2、luci-app-tailscale-community、luci-app-wol、etherwake、dnsmasq-full、wpad-basic-mbedtls、ethtool，以及各中文语言包。
 - 官方源里**没有** luci-app-domain-limit，也**没有** autocore 或温度显示包。
 
 ## 三、推荐方式：本仓库 ImageBuilder / GitHub Actions
@@ -41,16 +41,18 @@ OPENWRT_VERSION=25.12.7 ./build.sh
 - tailscale、luci-app-tailscale-community
 - luci-app-wol、etherwake
 - luci-app-domain-limit 2.3.1-r1
-- dnsmasq-full、wpad-openssl、ethtool
+- dnsmasq-full、默认 mbedTLS（`wpad-basic-mbedtls` 等）、ethtool
 - 温度显示相关文件与 `99-tailscale-gro`（标签为 `Temperature`）
 - `uci-defaults` 脚本，会把上述自定义路径写入 `/etc/sysupgrade.conf`，方便后续升级保留
+
+精简项（相对 mediatek/filogic 默认配置）：不含 `luci-app-attendedsysupgrade`；排除 `-ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only`（并请求 `-luci-proto-ipv6`；因 `luci-light` 硬依赖，该 LuCI 辅助包仍可能被装入）。
 
 空间：rootfs（squashfs）约十几 MiB，ubi 分区有 80 MiB，空间足够。
 
 ### 可选：Firmware Selector（仅官方包）
 https://firmware-selector.openwrt.org/?version=25.12.7 只能安装官方软件源里的包，**无法直接加入** luci-app-domain-limit。若只用官方包，可搜索 `Redmi Router AX6000`，选 **Xiaomi Redmi Router AX6000 (stock layout)**，在 Installed Packages 末尾追加：
 
-`tailscale luci-app-tailscale-community luci-app-wol etherwake ethtool dnsmasq-full -dnsmasq wpad-openssl -wpad-basic-mbedtls libustream-openssl -libustream-mbedtls apk-openssl -apk-mbedtls`
+`tailscale luci-app-tailscale-community luci-app-wol etherwake ethtool dnsmasq-full -dnsmasq -ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only -luci-proto-ipv6`
 
 Domain Rate Limit 与温度显示仍需刷机后手动安装或复制本仓库 `packages/`、`files/` 中的内容。
 
@@ -72,7 +74,7 @@ Domain Rate Limit 与温度显示仍需刷机后手动安装或复制本仓库 `
 - LuCI → 服务 → Domain Rate Limit：规则应该还在。总开关原来就是关闭的，需要时再打开。
 - LuCI → 服务 → Wake on LAN。
 - 首页 System 表格中，Kernel Version 下方应出现 Temperature 一行，内容类似 `CPU: xx°C, WiFi: xx°C xx°C`。如果不显示，执行 `/etc/init.d/rpcd restart` 后强制刷新浏览器（Ctrl+F5）。
-- `uci get attendedsysupgrade.server.url`：如果是 kyarucloud，改成官方的 `https://sysupgrade.openwrt.org`，或者以后不要用“在线升级”功能，以免刷回 ImmortalWrt。
+- 本仓库精简固件**不再包含** `luci-app-attendedsysupgrade`。若从 ImmortalWrt 保留了配置，可忽略或删除 `/etc/config/attendedsysupgrade`（旧值若指向 kyarucloud，切勿再用其在线升级）。
 - 软件源：`cat /etc/apk/repositories.d/customfeeds.list` 里应该还有 domain-limit 源，这样以后可以升级 Domain Rate Limit。
 - 本仓库镜像首次开机后，温度显示等相关路径会由 `99-keep-tempstatus` 写入 `/etc/sysupgrade.conf`，后续 sysupgrade 更易保留。
 
