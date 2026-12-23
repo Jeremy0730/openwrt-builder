@@ -1,0 +1,80 @@
+name: Build OpenWrt Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_version:
+        description: OpenWrt release version
+        required: true
+        type: string
+        default: "25.12.7"
+      publish_release:
+        description: Publish firmware to GitHub Releases
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            file \
+            gawk \
+            gettext \
+            git \
+            libncurses-dev \
+            libssl-dev \
+            python3 \
+            python3-distutils \
+            rsync \
+            unzip \
+            wget \
+            xsltproc \
+            zlib1g-dev \
+            zstd
+
+      - name: Build firmware
+        env:
+          OPENWRT_VERSION: ${{ inputs.openwrt_version }}
+          EXTRA_IMAGE_NAME: custom
+        run: |
+          chmod +x ./build.sh
+          ./build.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-${{ inputs.openwrt_version }}-ax6000-stock
+          path: |
+            out/*stock-squashfs-sysupgrade.bin
+            out/sha256sums.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v${{ inputs.openwrt_version }}-r${{ github.run_number }}"
+          BIN="$(ls -1 out/*stock-squashfs-sysupgrade.bin | head -n 1)"
+          SUMS="out/sha256sums.txt"
+          NOTES="$(printf 'OpenWrt %s firmware for Xiaomi Redmi Router AX6000 (stock layout).\n\nSHA256:\n```\n%s\n```\n' \
+            "${{ inputs.openwrt_version }}" \
+            "$(cat "$SUMS")")"
+          gh release create "$TAG" \
+            --title "OpenWrt ${{ inputs.openwrt_version }} AX6000 stock (#${{ github.run_number }})" \
+            --notes "$NOTES" \
+            "$BIN" \
+            "$SUMS"

@@ -1,0 +1,43 @@
+#!/usr/bin/ucode
+// Homepage temperature for LuCI overview (replicates ImmortalWrt autocore getTempInfo)
+'use strict';
+
+import { readfile, glob } from 'fs';
+
+function read_milli(path) {
+	let v = readfile(path);
+	if (v == null)
+		return null;
+	v = trim(v);
+	if (!match(v, /^[0-9]+$/))
+		return null;
+	return +v;
+}
+
+const methods = {
+	getTempInfo: {
+		call: function() {
+			let wifi = [];
+			for (let p in sort(glob('/sys/class/ieee80211/phy*/hwmon*/temp1_input'))) {
+				let t = read_milli(p);
+				if (t != null)
+					push(wifi, sprintf('%.1f°C', t / 1000));
+			}
+			let c = read_milli('/sys/class/thermal/thermal_zone0/temp');
+			let cpu_temp = (c != null) ? sprintf('%.1f°C', c / 1000) : null;
+			let wifi_temp = length(wifi) ? join(' ', wifi) : null;
+			let out;
+			if (cpu_temp && !wifi_temp)
+				out = 'CPU: ' + cpu_temp;
+			else if (!cpu_temp && wifi_temp)
+				out = 'WiFi: ' + wifi_temp;
+			else if (cpu_temp && wifi_temp)
+				out = 'CPU: ' + cpu_temp + ', WiFi: ' + wifi_temp;
+			else
+				out = 'No temperature info';
+			return { tempinfo: out };
+		}
+	}
+};
+
+return { 'luci.tempstatus': methods };
