@@ -17,9 +17,8 @@ IB="openwrt-imagebuilder-${OPENWRT_VERSION}-mediatek-filogic.Linux-x86_64"
 IB_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/mediatek/filogic/${IB}.tar.zst"
 
 PKG_APP="packages/luci-app-domain-limit-2.3.1-r1.apk"
-PKG_I18N="packages/luci-i18n-domain-limit-zh-cn-26.345.04524~e8ed774.apk"
 
-if [ ! -f "$PKG_APP" ] || [ ! -f "$PKG_I18N" ]; then
+if [ ! -f "$PKG_APP" ]; then
   echo "Missing local packages under packages/" >&2
   exit 1
 fi
@@ -36,12 +35,11 @@ if [ ! -d "$IB" ]; then
 fi
 
 cp "$PKG_APP" "$IB/packages/"
-cp "$PKG_I18N" "$IB/packages/"
 rm -f "$IB/packages/packages.adb"
 
 cd "$IB"
 make image PROFILE="xiaomi_redmi-router-ax6000-stock" \
-  PACKAGES="luci luci-i18n-base-zh-cn luci-app-attendedsysupgrade tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn luci-app-wol luci-i18n-wol-zh-cn etherwake ethtool luci-app-domain-limit luci-i18n-domain-limit-zh-cn dnsmasq-full -dnsmasq wpad-openssl -wpad-basic-mbedtls libustream-openssl -libustream-mbedtls apk-openssl -apk-mbedtls" \
+  PACKAGES="luci luci-app-attendedsysupgrade tailscale luci-app-tailscale-community luci-app-wol etherwake ethtool luci-app-domain-limit dnsmasq-full -dnsmasq wpad-openssl -wpad-basic-mbedtls libustream-openssl -libustream-mbedtls apk-openssl -apk-mbedtls" \
   FILES="../files" \
   EXTRA_IMAGE_NAME="${EXTRA_IMAGE_NAME}"
 
