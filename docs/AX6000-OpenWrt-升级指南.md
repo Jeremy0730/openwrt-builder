@@ -37,12 +37,12 @@ OPENWRT_VERSION=25.12.7 ./build.sh
 
 也可以在 GitHub 仓库页面打开 **Actions → Build OpenWrt Firmware → Run workflow**，勾选发布 Release，构建完成后到 **Releases** 下载。
 
-固件包含：
+固件包含（英文 LuCI，不含 `luci-i18n-*-zh-cn`）：
 - tailscale、luci-app-tailscale-community
 - luci-app-wol、etherwake
-- luci-app-domain-limit 2.3.1-r1 及其中文包
+- luci-app-domain-limit 2.3.1-r1
 - dnsmasq-full、wpad-openssl、ethtool
-- 温度显示相关文件与 `99-tailscale-gro`
+- 温度显示相关文件与 `99-tailscale-gro`（标签为 `Temperature`）
 - `uci-defaults` 脚本，会把上述自定义路径写入 `/etc/sysupgrade.conf`，方便后续升级保留
 
 空间：rootfs（squashfs）约十几 MiB，ubi 分区有 80 MiB，空间足够。
@@ -50,7 +50,7 @@ OPENWRT_VERSION=25.12.7 ./build.sh
 ### 可选：Firmware Selector（仅官方包）
 https://firmware-selector.openwrt.org/?version=25.12.7 只能安装官方软件源里的包，**无法直接加入** luci-app-domain-limit。若只用官方包，可搜索 `Redmi Router AX6000`，选 **Xiaomi Redmi Router AX6000 (stock layout)**，在 Installed Packages 末尾追加：
 
-`tailscale luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn luci-app-wol luci-i18n-wol-zh-cn etherwake ethtool dnsmasq-full -dnsmasq luci-i18n-base-zh-cn wpad-openssl -wpad-basic-mbedtls libustream-openssl -libustream-mbedtls apk-openssl -apk-mbedtls`
+`tailscale luci-app-tailscale-community luci-app-wol etherwake ethtool dnsmasq-full -dnsmasq wpad-openssl -wpad-basic-mbedtls libustream-openssl -libustream-mbedtls apk-openssl -apk-mbedtls`
 
 Domain Rate Limit 与温度显示仍需刷机后手动安装或复制本仓库 `packages/`、`files/` 中的内容。
 
@@ -71,18 +71,17 @@ Domain Rate Limit 与温度显示仍需刷机后手动安装或复制本仓库 `
 - `tailscale status` 应显示 Running，并且不需要重新登录。
 - LuCI → 服务 → Domain Rate Limit：规则应该还在。总开关原来就是关闭的，需要时再打开。
 - LuCI → 服务 → Wake on LAN。
-- 首页“系统”表格中，“内核版本”下面应出现“温度”一行，内容类似 `CPU: xx°C, WiFi: xx°C xx°C`。如果不显示，执行 `/etc/init.d/rpcd restart` 后强制刷新浏览器（Ctrl+F5）。
+- 首页 System 表格中，Kernel Version 下方应出现 Temperature 一行，内容类似 `CPU: xx°C, WiFi: xx°C xx°C`。如果不显示，执行 `/etc/init.d/rpcd restart` 后强制刷新浏览器（Ctrl+F5）。
 - `uci get attendedsysupgrade.server.url`：如果是 kyarucloud，改成官方的 `https://sysupgrade.openwrt.org`，或者以后不要用“在线升级”功能，以免刷回 ImmortalWrt。
 - 软件源：`cat /etc/apk/repositories.d/customfeeds.list` 里应该还有 domain-limit 源，这样以后可以升级 Domain Rate Limit。
 - 本仓库镜像首次开机后，温度显示等相关路径会由 `99-keep-tempstatus` 写入 `/etc/sysupgrade.conf`，后续 sysupgrade 更易保留。
 
 ## 六、手动补装（如有需要）
-把两个 apk 上传到路由器的 /tmp，然后执行：
+把 apk 上传到路由器的 /tmp，然后执行：
 ```
 apk add --allow-untrusted /tmp/luci-app-domain-limit-2.3.1-r1.apk
-apk add --allow-untrusted /tmp/luci-i18n-domain-limit-zh-cn-26.345.04524~e8ed774.apk
 ```
-或者按软件源页面上的方法添加 domain-limit 源后执行 `apk add luci-app-domain-limit luci-i18n-domain-limit-zh-cn`。
+或者按软件源页面上的方法添加 domain-limit 源后执行 `apk add luci-app-domain-limit`。
 温度显示需要把 `files/` 里的对应文件放到路由器路径（外加可选的 99-tailscale-gro），然后执行 `/etc/init.d/rpcd restart`。
 
 ## 七、回退
