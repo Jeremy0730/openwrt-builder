@@ -3,16 +3,19 @@
 # Run on Linux or WSL Ubuntu.
 #
 # Layout expected next to this script:
-#   files/      — optional rootfs overlay (temp-status / Tailscale GRO)
+#   files/      — optional rootfs overlay (temp-status / Tailscale GRO / status)
 #   packages/   — optional local drop-in .apk packages
+#   presets/    — optional reusable build presets (*.env)
 #
 # Device selection (defaults = Xiaomi Redmi AX6000 stock):
 #   TARGET           e.g. mediatek/filogic, x86/64, qualcommax/ipq807x
 #   PROFILE          e.g. xiaomi_redmi-router-ax6000-stock, generic
 #
-# By default the image uses the official OpenWrt package set for the
-# selected TARGET/PROFILE (nothing added or removed). Customize with:
+# By default (PRESET empty/none) the image uses the official OpenWrt package
+# set for the selected TARGET/PROFILE (nothing added or removed). Customize
+# with a preset and/or:
 #
+#   PRESET           Name of presets/<name>.env (optional .env suffix; default none)
 #   EXTRA_PACKAGES   Space-separated packages to add or remove, e.g.
 #                    "htop curl -ppp" or
 #                    "domain-limit luci-app-domain-limit dnsmasq-full -dnsmasq"
@@ -23,30 +26,17 @@
 #                    or a GitHub URL
 #   INCLUDE_TEMP_STATUS  Optional LuCI homepage temperature overlay
 #                        (default false; requires LuCI in the image)
+#   INCLUDE_STATUS_SCRIPT  Optional /usr/bin/status helper (default false)
 #
 # When EXTRA_PACKAGES includes the token "tailscale", the WAN GRO hotplug
 # overlay (files/etc/hotplug.d/iface/99-tailscale-gro) is staged automatically.
+#
+# Preset values fill only empty/unset variables; non-empty env vars / workflow
+# inputs always win as overrides.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 ROOT="$PWD"
-
-OPENWRT_VERSION="${OPENWRT_VERSION:-25.12.7}"
-TARGET="${TARGET:-mediatek/filogic}"
-PROFILE="${PROFILE:-xiaomi_redmi-router-ax6000-stock}"
-EXTRA_IMAGE_NAME="${EXTRA_IMAGE_NAME:-custom}"
-OUT_DIR="${OUT_DIR:-out}"
-
-INCLUDE_TEMP_STATUS="${INCLUDE_TEMP_STATUS:-false}"
-EXTRA_PACKAGES="${EXTRA_PACKAGES:-}"
-CUSTOM_FEEDS="${CUSTOM_FEEDS:-}"
-GITHUB_RELEASES="${GITHUB_RELEASES:-}"
-
-# mediatek/filogic -> mediatek-filogic
-TARGET_SLUG="${TARGET//\//-}"
-IB="openwrt-imagebuilder-${OPENWRT_VERSION}-${TARGET_SLUG}.Linux-x86_64"
-IB_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${TARGET}/${IB}.tar.zst"
-IB_TARGET_DIR="bin/targets/${TARGET}"
 
 is_true() {
   case "${1:-}" in
@@ -59,6 +49,107 @@ die() {
   echo "$*" >&2
   exit 1
 }
+
+# Set global VAR to VALUE only when VAR is currently unset or empty.
+set_if_empty() {
+  local var="$1"
+  local val="$2"
+  if [ -z "${!var:-}" ]; then
+    printf -v "$var" '%s' "$val"
+  fi
+}
+
+# Normalize preset name: accept "foo" or "foo.env"; reject path traversal.
+# Prints the sanitized name, or empty for none/empty. Returns non-zero on error
+# so callers inside $(...) still observe failure (die in a subshell is not enough).
+normalize_preset_name() {
+  local name="${1:-}"
+  name="${name%.env}"
+  case "$name" in
+    ""|none|None|NONE)
+      printf '%s\n' ""
+      return 0
+      ;;
+  esac
+  case "$name" in
+    */*|*\\*|*..*|.*)
+      echo "Invalid preset name (path traversal rejected): $1" >&2
+      return 1
+      ;;
+  esac
+  if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
+    echo "Invalid preset name: $1 (use letters, numbers, _ or - only)" >&2
+    return 1
+  fi
+  printf '%s\n' "$name"
+}
+
+# Load presets/<name>.env as defaults for empty build variables.
+load_preset() {
+  local raw="${1:-}"
+  local name file line key val
+  name=$(normalize_preset_name "$raw") || die "Refusing unsafe or invalid PRESET: $raw"
+  PRESET="$name"
+  [ -n "$name" ] || return 0
+
+  file="$ROOT/presets/${name}.env"
+  if [ ! -f "$file" ]; then
+    die "Preset not found: presets/${name}.env"
+  fi
+  echo "Loading preset: presets/${name}.env"
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      if [[ "$val" =~ ^\"(.*)\"$ ]]; then
+        val="${BASH_REMATCH[1]}"
+      elif [[ "$val" =~ ^\'(.*)\'$ ]]; then
+        val="${BASH_REMATCH[1]}"
+      fi
+      case "$key" in
+        TARGET|PROFILE|EXTRA_PACKAGES|CUSTOM_FEEDS|GITHUB_RELEASES|\
+        INCLUDE_TEMP_STATUS|INCLUDE_STATUS_SCRIPT|EXTRA_IMAGE_NAME|\
+        OPENWRT_VERSION|OUT_DIR)
+          set_if_empty "$key" "$val"
+          ;;
+        PRESET)
+          ;;
+        *)
+          echo "Warning: ignoring unknown preset key: $key" >&2
+          ;;
+      esac
+    else
+      die "Invalid line in preset presets/${name}.env: $line"
+    fi
+  done < "$file"
+}
+
+# Apply preset (if any) before script defaults so empty workflow inputs do not
+# clobber preset values, while explicit non-empty overrides still win.
+PRESET="${PRESET:-}"
+load_preset "$PRESET"
+PRESET_LABEL="${PRESET:-none}"
+
+OPENWRT_VERSION="${OPENWRT_VERSION:-25.12.7}"
+TARGET="${TARGET:-mediatek/filogic}"
+PROFILE="${PROFILE:-xiaomi_redmi-router-ax6000-stock}"
+EXTRA_IMAGE_NAME="${EXTRA_IMAGE_NAME:-custom}"
+OUT_DIR="${OUT_DIR:-out}"
+
+INCLUDE_TEMP_STATUS="${INCLUDE_TEMP_STATUS:-false}"
+INCLUDE_STATUS_SCRIPT="${INCLUDE_STATUS_SCRIPT:-false}"
+EXTRA_PACKAGES="${EXTRA_PACKAGES:-}"
+CUSTOM_FEEDS="${CUSTOM_FEEDS:-}"
+GITHUB_RELEASES="${GITHUB_RELEASES:-}"
+
+# mediatek/filogic -> mediatek-filogic
+TARGET_SLUG="${TARGET//\//-}"
+IB="openwrt-imagebuilder-${OPENWRT_VERSION}-${TARGET_SLUG}.Linux-x86_64"
+IB_URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/${TARGET}/${IB}.tar.zst"
+IB_TARGET_DIR="bin/targets/${TARGET}"
 
 normalize_list() {
   # Convert commas to spaces and collapse whitespace.
@@ -411,11 +502,13 @@ PACKAGES=$(normalize_list "$EXTRA_PACKAGES")
 RELEASE_LIST=$(normalize_list "$GITHUB_RELEASES")
 
 echo "=== Build configuration ==="
+echo "PRESET=$PRESET_LABEL"
 echo "OPENWRT_VERSION=$OPENWRT_VERSION"
 echo "TARGET=$TARGET"
 echo "PROFILE=$PROFILE"
 echo "EXTRA_IMAGE_NAME=$EXTRA_IMAGE_NAME"
 echo "INCLUDE_TEMP_STATUS=$INCLUDE_TEMP_STATUS"
+echo "INCLUDE_STATUS_SCRIPT=$INCLUDE_STATUS_SCRIPT"
 echo "EXTRA_PACKAGES=${EXTRA_PACKAGES:-<none>}"
 echo "CUSTOM_FEEDS=${CUSTOM_FEEDS:-<none>}"
 echo "GITHUB_RELEASES=${RELEASE_LIST:-<none>}"
@@ -498,6 +591,12 @@ if is_true "$INCLUDE_TEMP_STATUS"; then
   stage_file files/usr/share/rpcd/ucode/luci.tempstatus
   stage_file files/www/luci-static/resources/view/status/include/10_system.js
   stage_file files/etc/uci-defaults/99-keep-tempstatus
+fi
+
+# Optional SSH-friendly /usr/bin/status helper (useful for headless images).
+if is_true "$INCLUDE_STATUS_SCRIPT"; then
+  stage_file files/usr/bin/status
+  chmod 0755 "$STAGING/usr/bin/status"
 fi
 
 echo "Staged FILES overlay:"
@@ -586,7 +685,9 @@ done
   echo "OpenWrt ${OPENWRT_VERSION} — ${TARGET} / ${PROFILE}"
   echo
   echo "Build options:"
+  echo "- PRESET=${PRESET_LABEL}"
   echo "- INCLUDE_TEMP_STATUS=${INCLUDE_TEMP_STATUS}"
+  echo "- INCLUDE_STATUS_SCRIPT=${INCLUDE_STATUS_SCRIPT}"
   echo "- EXTRA_PACKAGES=${EXTRA_PACKAGES:-<none>}"
   echo "- CUSTOM_FEEDS=${CUSTOM_FEEDS:-<none>}"
   echo "- GITHUB_RELEASES=${RELEASE_LIST:-<none>}"
