@@ -37,7 +37,7 @@ done
 
 # ---- Clients: DHCP leases + how each device is connected ----
 # Wi-Fi stations are collected per interface (band from the channel frequency),
-# everything else with a complete entry in the ARP table counts as wired.
+# wired clients come from the bridge forwarding table (MAC learned on a lanX port).
 map=/tmp/.status_wifi.$$
 : > "$map"
 if command -v iw >/dev/null 2>&1; then
@@ -63,7 +63,15 @@ echo "=== Clients ==="
 awk '{n[$2]++} END {for (b in n) printf "%-8s: %d connected\n", b, n[b]}' "$map" | sort
 
 if [ -r /tmp/dhcp.leases ]; then
-  arp=$(awk 'NR>1 && $3=="0x2" {print tolower($4)}' /proc/net/arp 2>/dev/null)
+  # Bridge forwarding table: "mac port-name" for every learned (non-local) MAC.
+  ports=""
+  for p in /sys/class/net/br-lan/brif/*; do
+    [ -r "$p/port_no" ] && ports="$ports $(cat "$p/port_no"):${p##*/}"
+  done
+  fdb=$(hexdump -v -e '16/1 "%02x " "\n"' /sys/class/net/br-lan/brforward 2>/dev/null | awk -v ports="$ports" '
+      function hex(h,  i, n) { n = 0; for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1; return n }
+      BEGIN { n = split(ports, a, " "); for (i = 1; i <= n; i++) { split(a[i], b, ":"); sub(/^0x/, "", b[1]); name[hex(b[1])] = b[2] } }
+      NF >= 16 && $8 == "00" { print $1":"$2":"$3":"$4":"$5":"$6, name[hex($7) + hex($13) * 256] }')
   echo ""
   echo "=== DHCP Leases ($(wc -l < /tmp/dhcp.leases)) ==="
   printf "%-15s %-17s %-16s %s\n" "IP" "MAC" "NAME" "CONNECTION"
@@ -77,13 +85,21 @@ if [ -r /tmp/dhcp.leases ]; then
         else dur=sprintf("%dm", mi)
         printf "%-6s %4s dBm  %s", $2, $3, dur; exit }' "$map")
     if [ -z "$conn" ]; then
-      if echo "$arp" | grep -qx "$mac"; then conn="LAN"; else conn="offline"; fi
+      port=$(echo "$fdb" | awk -v m="$mac" '$1==m { print $2; exit }')
+      case "$port" in
+        lan*|eth*) conn="LAN    $port" ;;
+        *) conn="offline" ;;   # not on Wi-Fi and no cable link learned it
+      esac
     fi
     c=""; r=""
-    case "$mac" in
-      ?[26ae]:*) [ -t 1 ] && { c=$(printf '\033[33m'); r=$(printf '\033[0m'); } ;;
-    esac
-    printf "%-15s %s%-17s%s %-16s %s\n" "$ip" "$c" "$mac" "$r" "$name" "$conn"
+    if [ -t 1 ]; then
+      case "$mac" in
+        ?[26ae]:*) c='\033[33m' ;;                       # private MAC: yellow
+        *) [ "$conn" = offline ] && c='\033[37m' || c='\033[32m' ;;   # offline white, online green
+      esac
+      c=$(printf "$c"); r=$(printf '\033[0m')
+    fi
+    printf "%s%-15s %-17s %-16s %s%s\n" "$c" "$ip" "$mac" "$name" "$conn" "$r"
   done
 fi
 rm -f "$map"
